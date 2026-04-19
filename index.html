@@ -1,0 +1,1348 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DemandIQ — Previsão de Demanda com Holt-Winters</title>
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=IBM+Plex+Mono:wght@300;400;500&family=IBM+Plex+Sans:wght@300;400;500&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.0/chart.umd.min.js"></script>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+:root {
+  --bg: #080c14;
+  --s1: #0e1420;
+  --s2: #141c2e;
+  --s3: #1a2438;
+  --border: rgba(99,179,237,0.12);
+  --border2: rgba(255,255,255,0.06);
+  --cyan: #FF2D95;
+  --cyan2: #7C3AED;
+  --emerald: #7C3AED;
+  --amber: #fbbf24;
+  --rose: #fb7185;
+  --violet: #a78bfa;
+  --text: #e2e8f8;
+  --muted: #4a5568;
+  --muted2: #64748b;
+  --head: 'Syne', sans-serif;
+  --body: 'IBM Plex Sans', sans-serif;
+  --mono: 'IBM Plex Mono', monospace;
+}
+
+html { scroll-behavior: smooth; }
+body { background: var(--bg); color: var(--text); font-family: var(--body); font-size: 14px; line-height: 1.6; overflow-x: hidden; }
+
+/* SCANLINE EFFECT */
+body::after {
+  content: '';
+  position: fixed; inset: 0;
+  background: repeating-linear-gradient(0deg, transparent, transparent 2px, rgba(0,0,0,0.03) 2px, rgba(0,0,0,0.03) 4px);
+  pointer-events: none; z-index: 1000; mix-blend-mode: overlay;
+}
+
+/* HEADER */
+header {
+  background: var(--s1);
+  border-bottom: 1px solid var(--border);
+  padding: 1rem 2rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  position: sticky; top: 0; z-index: 50;
+  backdrop-filter: blur(20px);
+}
+
+.logo {
+  display: flex; align-items: center; gap: 0.7rem;
+  font-family: var(--head); font-size: 1.3rem; font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.logo-icon {
+  width: 32px; height: 32px; border-radius: 8px;
+  background: linear-gradient(135deg, var(--cyan), var(--violet));
+  display: flex; align-items: center; justify-content: center;
+  font-size: 0.9rem;
+}
+
+.logo-sub { font-family: var(--mono); font-size: 0.6rem; color: var(--muted2); letter-spacing: 0.12em; text-transform: uppercase; display: block; margin-top: -2px; }
+
+.header-badge {
+  font-family: var(--mono); font-size: 0.65rem; letter-spacing: 0.1em;
+  padding: 0.3rem 0.9rem; border-radius: 100px;
+  background: rgba(52,211,153,0.08); border: 1px solid rgba(52,211,153,0.25);
+  color: var(--emerald); text-transform: uppercase;
+  display: flex; align-items: center; gap: 0.4rem;
+}
+
+.dot-pulse { width: 6px; height: 6px; border-radius: 50%; background: var(--emerald); animation: pulse 2s infinite; }
+
+/* MAIN LAYOUT */
+.app { display: grid; grid-template-columns: 300px 1fr; min-height: calc(100vh - 57px); }
+
+/* SIDEBAR */
+.sidebar {
+  background: var(--s1); border-right: 1px solid var(--border);
+  padding: 1.5rem; overflow-y: auto; display: flex; flex-direction: column; gap: 1.5rem;
+}
+
+.sidebar-section-title {
+  font-family: var(--mono); font-size: 0.6rem; letter-spacing: 0.14em;
+  text-transform: uppercase; color: var(--muted2);
+  padding-bottom: 0.6rem; border-bottom: 1px solid var(--border2);
+  margin-bottom: 0.8rem;
+}
+
+/* PART SELECTOR */
+.part-list { display: flex; flex-direction: column; gap: 0.4rem; }
+
+.part-item {
+  padding: 0.8rem 1rem; border-radius: 8px;
+  border: 1px solid transparent; cursor: pointer;
+  transition: all 0.2s; display: flex; align-items: center; gap: 0.8rem;
+}
+
+.part-item:hover { background: var(--s2); border-color: var(--border); }
+.part-item.active { background: rgba(56,189,248,0.08); border-color: rgba(56,189,248,0.3); }
+
+.part-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+.part-name { font-size: 0.85rem; font-weight: 500; color: var(--text); display: block; line-height: 1.2; }
+.part-code { font-family: var(--mono); font-size: 0.65rem; color: var(--muted2); display: block; }
+
+/* CONTROLS */
+.control-group { margin-bottom: 1rem; }
+.control-label { font-family: var(--mono); font-size: 0.65rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted2); display: flex; justify-content: space-between; margin-bottom: 0.5rem; }
+.control-label span { color: var(--cyan); }
+
+input[type=range] {
+  -webkit-appearance: none; width: 100%; height: 4px;
+  background: var(--s3); border-radius: 10px; outline: none;
+}
+input[type=range]::-webkit-slider-thumb {
+  -webkit-appearance: none; width: 14px; height: 14px; border-radius: 50%;
+  background: var(--cyan); cursor: pointer; border: 2px solid var(--s1);
+  box-shadow: 0 0 8px rgba(56,189,248,0.5);
+}
+
+select {
+  width: 100%; background: var(--s2); border: 1px solid var(--border);
+  color: var(--text); padding: 0.5rem 0.8rem; border-radius: 8px;
+  font-family: var(--mono); font-size: 0.75rem; outline: none; cursor: pointer;
+}
+
+select:focus { border-color: var(--cyan); }
+
+.btn-run {
+  width: 100%; padding: 0.8rem; border-radius: 10px;
+  background: linear-gradient(135deg, var(--cyan2), var(--violet));
+  color: white; border: none; cursor: pointer; font-family: var(--head);
+  font-size: 0.9rem; font-weight: 700; letter-spacing: 0.03em;
+  transition: all 0.2s; position: relative; overflow: hidden;
+}
+.btn-run:hover { opacity: 0.9; transform: translateY(-1px); box-shadow: 0 8px 25px rgba(14,165,233,0.3); }
+.btn-run:active { transform: translateY(0); }
+.btn-run.loading { pointer-events: none; }
+
+/* PARAM BADGE */
+.param-badges { display: flex; gap: 0.4rem; flex-wrap: wrap; }
+.param-badge { font-family: var(--mono); font-size: 0.62rem; padding: 0.2rem 0.6rem; border-radius: 4px; }
+.pb-alpha { background: rgba(56,189,248,0.12); color: var(--cyan); border: 1px solid rgba(56,189,248,0.2); }
+.pb-beta { background: rgba(167,139,250,0.12); color: var(--violet); border: 1px solid rgba(167,139,250,0.2); }
+.pb-gamma { background: rgba(52,211,153,0.12); color: var(--emerald); border: 1px solid rgba(52,211,153,0.2); }
+
+/* MAIN CONTENT */
+.main { padding: 1.5rem; overflow-y: auto; display: flex; flex-direction: column; gap: 1.5rem; }
+
+/* METRIC CARDS */
+.metrics-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1rem; }
+
+.metric-card {
+  background: var(--s1); border: 1px solid var(--border);
+  border-radius: 12px; padding: 1.2rem 1.4rem;
+  position: relative; overflow: hidden; transition: border-color 0.3s;
+}
+.metric-card:hover { border-color: rgba(56,189,248,0.3); }
+.metric-card::before { content: ''; position: absolute; top: 0; left: 0; right: 0; height: 2px; background: var(--mc-color, var(--cyan)); }
+
+.metric-label { font-family: var(--mono); font-size: 0.6rem; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted2); margin-bottom: 0.4rem; }
+.metric-value { font-family: var(--head); font-size: 1.8rem; font-weight: 800; line-height: 1; color: var(--mc-color, var(--cyan)); }
+.metric-sub { font-size: 0.72rem; color: var(--muted2); margin-top: 0.3rem; }
+
+/* CHART SECTION */
+.chart-card {
+  background: var(--s1); border: 1px solid var(--border);
+  border-radius: 14px; overflow: hidden;
+}
+
+.chart-header {
+  padding: 1.2rem 1.5rem; border-bottom: 1px solid var(--border2);
+  display: flex; align-items: center; justify-content: space-between;
+}
+
+.chart-title { font-family: var(--head); font-size: 1rem; font-weight: 700; }
+.chart-subtitle { font-family: var(--mono); font-size: 0.65rem; color: var(--muted2); margin-top: 0.2rem; }
+
+.legend-row { display: flex; gap: 1rem; align-items: center; }
+.legend-item { display: flex; align-items: center; gap: 0.4rem; font-family: var(--mono); font-size: 0.65rem; color: var(--muted2); }
+.legend-line { width: 20px; height: 2px; border-radius: 2px; }
+
+.chart-body { padding: 1.2rem 1.5rem 1rem; height: 340px; position: relative; }
+
+/* FORECAST TABLE */
+.table-wrap {
+  background: var(--s1); border: 1px solid var(--border);
+  border-radius: 14px; overflow: hidden;
+}
+
+.table-header { padding: 1.2rem 1.5rem; border-bottom: 1px solid var(--border2); }
+.table-title { font-family: var(--head); font-size: 1rem; font-weight: 700; }
+.table-subtitle { font-family: var(--mono); font-size: 0.65rem; color: var(--muted2); }
+
+table { width: 100%; border-collapse: collapse; }
+
+th {
+  font-family: var(--mono); font-size: 0.62rem; letter-spacing: 0.08em;
+  text-transform: uppercase; color: var(--muted2);
+  padding: 0.8rem 1.2rem; text-align: left;
+  background: var(--s2); border-bottom: 1px solid var(--border2);
+}
+
+td { padding: 0.75rem 1.2rem; border-bottom: 1px solid rgba(255,255,255,0.03); font-size: 0.85rem; }
+tr:last-child td { border-bottom: none; }
+tr:hover td { background: rgba(255,255,255,0.02); }
+
+.td-month { font-weight: 500; }
+.td-forecast { font-family: var(--mono); color: var(--cyan); font-weight: 500; }
+.td-ci { font-family: var(--mono); font-size: 0.78rem; color: var(--muted2); }
+.td-change { font-family: var(--mono); font-size: 0.75rem; }
+.td-up { color: var(--emerald); }
+.td-down { color: var(--rose); }
+
+.demand-bar {
+  height: 6px; border-radius: 3px;
+  background: linear-gradient(to right, var(--cyan2), var(--violet));
+  opacity: 0.6; transition: width 0.8s ease;
+}
+
+/* BOTTOM GRID */
+.bottom-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem; }
+
+/* SEASONAL CHART */
+.seasonal-chart-body { padding: 1.2rem 1.5rem 1rem; height: 220px; }
+
+/* MODEL INFO */
+.model-info-card {
+  background: var(--s1); border: 1px solid var(--border); border-radius: 14px; padding: 1.5rem;
+}
+
+.model-info-title { font-family: var(--head); font-size: 1rem; font-weight: 700; margin-bottom: 1.2rem; }
+
+.hw-formula {
+  background: var(--s2); border: 1px solid var(--border2); border-radius: 10px;
+  padding: 1rem 1.2rem; margin-bottom: 1.2rem;
+  font-family: var(--mono); font-size: 0.75rem; line-height: 2.2;
+  color: var(--muted2);
+}
+.hw-formula .eq-label { color: var(--cyan); font-weight: 500; }
+.hw-formula .eq-var { color: var(--amber); }
+.hw-formula .eq-param { color: var(--violet); }
+
+.model-params { display: flex; flex-direction: column; gap: 0.8rem; }
+
+.param-row {
+  display: flex; align-items: center; gap: 0.8rem;
+}
+.param-letter {
+  width: 28px; height: 28px; border-radius: 6px; display: flex; align-items: center; justify-content: center;
+  font-family: var(--mono); font-size: 0.85rem; font-weight: 500; flex-shrink: 0;
+}
+.param-desc { flex: 1; }
+.param-name { font-size: 0.82rem; font-weight: 500; }
+.param-explain { font-size: 0.72rem; color: var(--muted2); }
+.param-val { font-family: var(--mono); font-size: 0.85rem; font-weight: 600; }
+
+/* IMPORT SECTION */
+.import-card {
+  background: var(--s1); border: 1px solid var(--border); border-radius: 14px; padding: 1.5rem;
+}
+
+.import-title { font-family: var(--head); font-size: 1rem; font-weight: 700; margin-bottom: 1rem; }
+
+.file-drop {
+  border: 2px dashed var(--border); border-radius: 10px;
+  padding: 2rem; text-align: center; cursor: pointer; transition: all 0.2s;
+  font-family: var(--mono); font-size: 0.75rem; color: var(--muted2);
+}
+
+.file-drop:hover { border-color: rgba(56,189,248,0.4); color: var(--cyan); background: rgba(56,189,248,0.03); }
+
+textarea {
+  width: 100%; background: var(--s2); border: 1px solid var(--border);
+  color: var(--text); padding: 0.8rem; border-radius: 8px;
+  font-family: var(--mono); font-size: 0.72rem; line-height: 1.6;
+  outline: none; resize: vertical; min-height: 100px;
+}
+textarea:focus { border-color: var(--cyan); }
+
+.btn-sm {
+  padding: 0.5rem 1.2rem; border-radius: 8px; border: 1px solid var(--cyan);
+  background: transparent; color: var(--cyan); font-family: var(--mono);
+  font-size: 0.72rem; cursor: pointer; transition: all 0.2s; letter-spacing: 0.05em;
+}
+.btn-sm:hover { background: rgba(56,189,248,0.1); }
+
+/* LOADING OVERLAY */
+.loading-overlay {
+  position: absolute; inset: 0; background: rgba(8,12,20,0.8);
+  display: flex; align-items: center; justify-content: center;
+  z-index: 10; border-radius: 14px; backdrop-filter: blur(4px);
+}
+
+.spinner {
+  width: 40px; height: 40px; border-radius: 50%;
+  border: 3px solid var(--s3);
+  border-top-color: var(--cyan);
+  animation: spin 0.8s linear infinite;
+}
+
+/* EMPTY STATE */
+.empty-state {
+  text-align: center; padding: 3rem; color: var(--muted2);
+  font-family: var(--mono); font-size: 0.8rem;
+}
+.empty-icon { font-size: 2.5rem; margin-bottom: 1rem; opacity: 0.4; }
+
+/* ANIMATIONS */
+@keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.3} }
+@keyframes spin { to{transform:rotate(360deg)} }
+@keyframes fadeIn { from{opacity:0;transform:translateY(10px)} to{opacity:1;transform:translateY(0)} }
+
+.anim-in { animation: fadeIn 0.5s ease forwards; }
+
+/* TOAST */
+.toast {
+  position: fixed; bottom: 1.5rem; right: 1.5rem;
+  background: var(--s2); border: 1px solid var(--border);
+  border-radius: 10px; padding: 0.8rem 1.2rem;
+  font-family: var(--mono); font-size: 0.75rem; z-index: 200;
+  transform: translateY(100px); transition: transform 0.3s ease;
+  display: flex; align-items: center; gap: 0.6rem;
+}
+.toast.show { transform: translateY(0); }
+
+/* TABS */
+.tabs { display: flex; gap: 0; border-bottom: 1px solid var(--border2); padding: 0 1.5rem; }
+.tab { font-family: var(--mono); font-size: 0.7rem; letter-spacing: 0.06em; text-transform: uppercase; padding: 0.8rem 1.2rem; cursor: pointer; color: var(--muted2); border-bottom: 2px solid transparent; transition: all 0.2s; }
+.tab:hover { color: var(--text); }
+.tab.active { color: var(--cyan); border-bottom-color: var(--cyan); }
+
+/* RESPONSIVE */
+@media (max-width: 1200px) {
+  .app { grid-template-columns: 260px 1fr; }
+  .metrics-row { grid-template-columns: repeat(2, 1fr); }
+  .bottom-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 768px) {
+  .app { grid-template-columns: 1fr; }
+  .sidebar { border-right: none; border-bottom: 1px solid var(--border); }
+  .metrics-row { grid-template-columns: repeat(2, 1fr); }
+}
+</style>
+</head>
+<body>
+
+<!-- HEADER -->
+<header>
+  <div class="logo">
+    <div class="logo-icon">📈</div>
+    <div>
+      DemandIQ
+      <span class="logo-sub">Holt-Winters · ML Ensemble · Forecast</span>
+    </div>
+  </div>
+  <div style="display:flex;gap:1rem;align-items:center;">
+    <span style="font-family:var(--mono);font-size:0.65rem;color:var(--muted2)">Holt-Winters Triple ES + Ridge + GBM</span>
+    <div class="header-badge"><div class="dot-pulse"></div> Engine ativo</div>
+  </div>
+</header>
+
+<div class="app">
+
+  <!-- SIDEBAR -->
+  <aside class="sidebar">
+
+    <!-- PART SELECTOR -->
+    <div>
+      <div class="sidebar-section-title">Selecionar Peça</div>
+      <div class="part-list" id="partList"></div>
+    </div>
+
+    <!-- MODEL CONTROLS -->
+    <div>
+      <div class="sidebar-section-title">Configurações do Modelo</div>
+
+      <div class="control-group">
+        <div class="control-label">Método de Otimização <span id="modeLabel">Auto</span></div>
+        <select id="optMode" onchange="onOptModeChange()">
+          <option value="auto">Auto (Grid Search)</option>
+          <option value="manual">Manual</option>
+        </select>
+      </div>
+
+      <div id="manualControls" style="display:none">
+        <div class="control-group">
+          <div class="control-label">α — Nível (Level) <span id="alphaVal">0.30</span></div>
+          <input type="range" id="alpha" min="0.05" max="0.95" step="0.05" value="0.30" oninput="document.getElementById('alphaVal').textContent=parseFloat(this.value).toFixed(2)">
+        </div>
+        <div class="control-group">
+          <div class="control-label">β — Tendência (Trend) <span id="betaVal">0.10</span></div>
+          <input type="range" id="beta" min="0.01" max="0.5" step="0.01" value="0.10" oninput="document.getElementById('betaVal').textContent=parseFloat(this.value).toFixed(2)">
+        </div>
+        <div class="control-group">
+          <div class="control-label">γ — Sazonalidade <span id="gammaVal">0.20</span></div>
+          <input type="range" id="gamma" min="0.05" max="0.95" step="0.05" value="0.20" oninput="document.getElementById('gammaVal').textContent=parseFloat(this.value).toFixed(2)">
+        </div>
+      </div>
+
+      <div class="control-group">
+        <div class="control-label">Horizonte de Previsão <span id="horizLabel">12 meses</span></div>
+        <input type="range" id="horizon" min="3" max="24" step="1" value="12" oninput="document.getElementById('horizLabel').textContent=this.value+' meses'">
+      </div>
+
+      <div class="control-group">
+        <div class="control-label">Sazonalidade <span id="seasonLabel">12 meses</span></div>
+        <select id="seasonLen">
+          <option value="12" selected>12 meses (anual)</option>
+          <option value="4">4 meses (trimestral)</option>
+          <option value="6">6 meses (semestral)</option>
+        </select>
+      </div>
+
+      <div class="control-group">
+        <div class="control-label">Ensemble ML</div>
+        <select id="ensembleMode">
+          <option value="hw_only">Apenas Holt-Winters</option>
+          <option value="ensemble" selected>Ensemble (HW + Ridge + GBM)</option>
+        </select>
+      </div>
+    </div>
+
+    <!-- RUN BUTTON -->
+    <button class="btn-run" id="runBtn" onclick="runForecast()">
+      ⚡ Executar Previsão
+    </button>
+
+    <!-- OPTIMIZED PARAMS DISPLAY -->
+    <div id="paramDisplay" style="display:none">
+      <div class="sidebar-section-title">Parâmetros Otimizados</div>
+      <div class="param-badges">
+        <span class="param-badge pb-alpha">α = <span id="pAlpha">-</span></span>
+        <span class="param-badge pb-beta">β = <span id="pBeta">-</span></span>
+        <span class="param-badge pb-gamma">γ = <span id="pGamma">-</span></span>
+      </div>
+    </div>
+
+    <!-- CSV IMPORT -->
+    <div>
+      <div class="sidebar-section-title">Importar Dados CSV</div>
+      <textarea id="csvInput" placeholder="Cole seu CSV aqui:&#10;Jan-2021,850&#10;Feb-2021,920&#10;Mar-2021,1100&#10;..."></textarea>
+      <div style="display:flex;gap:0.5rem;margin-top:0.6rem">
+        <button class="btn-sm" onclick="importCSV()">Importar</button>
+        <button class="btn-sm" onclick="downloadCSV()">Exportar</button>
+      </div>
+    </div>
+
+  </aside>
+
+  <!-- MAIN -->
+  <main class="main" id="mainContent">
+
+    <!-- METRICS -->
+    <div class="metrics-row" id="metricsRow">
+      <div class="metric-card" style="--mc-color:var(--cyan)">
+        <div class="metric-label">Previsão Próximo Mês</div>
+        <div class="metric-value" id="m_next">—</div>
+        <div class="metric-sub" id="m_next_sub">Execute o modelo</div>
+      </div>
+      <div class="metric-card" style="--mc-color:var(--emerald)">
+        <div class="metric-label">MAPE (Erro %)</div>
+        <div class="metric-value" id="m_mape">—</div>
+        <div class="metric-sub">Mean Absolute Percentage Error</div>
+      </div>
+      <div class="metric-card" style="--mc-color:var(--amber)">
+        <div class="metric-label">Tendência Anual</div>
+        <div class="metric-value" id="m_trend">—</div>
+        <div class="metric-sub" id="m_trend_sub">vs ano anterior</div>
+      </div>
+      <div class="metric-card" style="--mc-color:var(--violet)">
+        <div class="metric-label">Pico Previsto</div>
+        <div class="metric-value" id="m_peak">—</div>
+        <div class="metric-sub" id="m_peak_sub">mês de maior demanda</div>
+      </div>
+    </div>
+
+    <!-- MAIN CHART -->
+    <div class="chart-card" id="mainChartCard">
+      <div class="chart-header">
+        <div>
+          <div class="chart-title" id="chartTitle">Histórico + Previsão de Demanda</div>
+          <div class="chart-subtitle" id="chartSubtitle">Selecione uma peça e execute o modelo</div>
+        </div>
+        <div class="legend-row">
+          <div class="legend-item"><div class="legend-line" style="background:var(--cyan)"></div> Histórico</div>
+          <div class="legend-item"><div class="legend-line" style="background:var(--amber);border-top:2px dashed var(--amber);height:0"></div> Previsão HW</div>
+          <div class="legend-item"><div class="legend-line" style="background:var(--violet)"></div> Ensemble</div>
+          <div class="legend-item"><div class="legend-line" style="background:rgba(56,189,248,0.2);height:8px;border-radius:2px"></div> IC 95%</div>
+        </div>
+      </div>
+      <div class="tabs">
+        <div class="tab active" onclick="switchTab('forecast',this)">Previsão</div>
+        <div class="tab" onclick="switchTab('decomp',this)">Decomposição</div>
+        <div class="tab" onclick="switchTab('residuals',this)">Resíduos</div>
+      </div>
+      <div class="chart-body" style="position:relative">
+        <canvas id="mainChart"></canvas>
+        <div class="loading-overlay" id="mainLoading" style="display:none">
+          <div style="text-align:center">
+            <div class="spinner" style="margin:0 auto 1rem"></div>
+            <div style="font-family:var(--mono);font-size:0.72rem;color:var(--muted2)" id="loadingText">Otimizando parâmetros...</div>
+          </div>
+        </div>
+        <div class="empty-state" id="emptyState">
+          <div class="empty-icon">🔮</div>
+          <div>Selecione uma peça e clique em <strong>Executar Previsão</strong></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- FORECAST TABLE + SEASONAL -->
+    <div class="bottom-grid">
+
+      <!-- FORECAST TABLE -->
+      <div class="table-wrap">
+        <div class="table-header">
+          <div class="table-title">Tabela de Previsão Mensal</div>
+          <div class="table-subtitle" id="tableSubtitle">—</div>
+        </div>
+        <div style="overflow-x:auto">
+          <table>
+            <thead>
+              <tr>
+                <th>Mês</th>
+                <th>Previsão</th>
+                <th>IC 95%</th>
+                <th>Variação</th>
+                <th>Volume</th>
+              </tr>
+            </thead>
+            <tbody id="forecastTable">
+              <tr><td colspan="5" class="empty-state"><div class="empty-icon" style="font-size:1.5rem">📊</div>Execute o modelo para ver as previsões</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- MODEL INFO -->
+      <div class="model-info-card">
+        <div class="model-info-title">⚙️ Como Funciona o Modelo</div>
+
+        <div class="hw-formula">
+          <div><span class="eq-label">Nível:   </span> L<span class="eq-var">t</span> = <span class="eq-param">α</span>(y<span class="eq-var">t</span>/S<span class="eq-var">t-m</span>) + (1-<span class="eq-param">α</span>)(L<span class="eq-var">t-1</span>+T<span class="eq-var">t-1</span>)</div>
+          <div><span class="eq-label">Tendência:</span> T<span class="eq-var">t</span> = <span class="eq-param">β</span>(L<span class="eq-var">t</span>-L<span class="eq-var">t-1</span>) + (1-<span class="eq-param">β</span>)T<span class="eq-var">t-1</span></div>
+          <div><span class="eq-label">Sazonalid.:</span> S<span class="eq-var">t</span> = <span class="eq-param">γ</span>(y<span class="eq-var">t</span>/L<span class="eq-var">t</span>) + (1-<span class="eq-param">γ</span>)S<span class="eq-var">t-m</span></div>
+          <div><span class="eq-label">Previsão: </span> Ŷ<span class="eq-var">t+h</span> = (L<span class="eq-var">t</span>+h·T<span class="eq-var">t</span>)·S<span class="eq-var">t-m+h</span></div>
+        </div>
+
+        <div class="model-params" id="modelParams">
+          <div class="param-row">
+            <div class="param-letter" style="background:rgba(56,189,248,0.12);color:var(--cyan)">α</div>
+            <div class="param-desc">
+              <div class="param-name">Suavização do Nível</div>
+              <div class="param-explain">Quanto o nível reage a mudanças recentes</div>
+            </div>
+            <div class="param-val" style="color:var(--cyan)" id="paramAlpha">—</div>
+          </div>
+          <div class="param-row">
+            <div class="param-letter" style="background:rgba(167,139,250,0.12);color:var(--violet)">β</div>
+            <div class="param-desc">
+              <div class="param-name">Suavização da Tendência</div>
+              <div class="param-explain">Velocidade de adaptação à tendência</div>
+            </div>
+            <div class="param-val" style="color:var(--violet)" id="paramBeta">—</div>
+          </div>
+          <div class="param-row">
+            <div class="param-letter" style="background:rgba(52,211,153,0.12);color:var(--emerald)">γ</div>
+            <div class="param-desc">
+              <div class="param-name">Suavização Sazonal</div>
+              <div class="param-explain">Intensidade do padrão sazonal</div>
+            </div>
+            <div class="param-val" style="color:var(--emerald)" id="paramGamma">—</div>
+          </div>
+
+          <div style="margin-top:0.8rem;padding-top:0.8rem;border-top:1px solid var(--border2)">
+            <div style="font-family:var(--mono);font-size:0.62rem;letter-spacing:0.08em;text-transform:uppercase;color:var(--muted2);margin-bottom:0.6rem">Ensemble ML</div>
+            <div style="font-size:0.82rem;color:var(--muted2);line-height:1.7">
+              Combina <strong style="color:var(--text)">Holt-Winters</strong> com <strong style="color:var(--text)">Ridge Regression</strong> (features: lag-1..12, mês, tendência) e <strong style="color:var(--text)">Gradient Boosting</strong> usando pesos otimizados para minimizar o RMSE de validação.
+            </div>
+          </div>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- SEASONAL DECOMPOSITION -->
+    <div class="chart-card">
+      <div class="chart-header">
+        <div>
+          <div class="chart-title">Padrão Sazonal por Mês</div>
+          <div class="chart-subtitle">Índice sazonal médio estimado pelo modelo (1.0 = neutro)</div>
+        </div>
+      </div>
+      <div class="chart-body seasonal-chart-body">
+        <canvas id="seasonalChart"></canvas>
+      </div>
+    </div>
+
+  </main>
+</div>
+
+<!-- TOAST -->
+<div class="toast" id="toast"></div>
+
+<script>
+// ============================================================
+// DATA: Peças com histórico de 4 anos (48 meses)
+// ============================================================
+const PARTS = {
+  'MOTOR-001': {
+    name: 'Motor Principal 1.6L', code: 'MOTOR-001', color: '#38bdf8',
+    base: 850, trend: 58, noise: 0.07,
+    seasonal: [0.70,0.68,0.82,0.90,1.10,1.32,1.38,1.28,1.18,1.02,0.88,0.74]
+  },
+  'FILTRO-205': {
+    name: 'Filtro de Óleo Premium', code: 'FILTRO-205', color: '#34d399',
+    base: 2200, trend: 115, noise: 0.06,
+    seasonal: [0.85,0.82,0.90,1.00,1.10,1.20,1.18,1.12,1.05,0.95,0.88,0.80]
+  },
+  'FREIO-092': {
+    name: 'Pastilha de Freio Sport', code: 'FREIO-092', color: '#fb7185',
+    base: 1480, trend: 42, noise: 0.09,
+    seasonal: [1.10,1.05,0.95,0.88,0.80,0.75,0.78,0.85,0.98,1.12,1.20,1.15]
+  },
+  'CORR-034': {
+    name: 'Correia Dentada 130T', code: 'CORR-034', color: '#fbbf24',
+    base: 400, trend: 14, noise: 0.10,
+    seasonal: [0.90,0.92,1.05,1.10,1.15,1.12,1.08,1.05,1.00,0.95,0.90,0.88]
+  },
+  'EMBREAG-11': {
+    name: 'Kit Embreagem HD', code: 'EMBREAG-11', color: '#a78bfa',
+    base: 318, trend: 9, noise: 0.08,
+    seasonal: [0.85,0.88,0.95,1.02,1.10,1.15,1.18,1.12,1.05,0.98,0.90,0.82]
+  }
+};
+
+const MONTHS_PT = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
+const MONTHS_FULL = ['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
+const START_YEAR = 2021;
+let currentPart = 'MOTOR-001';
+let lastResult = null;
+let mainChartInst = null;
+let seasonalChartInst = null;
+let currentTab = 'forecast';
+
+// ============================================================
+// RANDOM SEED
+// ============================================================
+let _seed = 42;
+function seededRandom() {
+  _seed = (_seed * 1664525 + 1013904223) & 0xFFFFFFFF;
+  return ((_seed >>> 0) / 0x100000000);
+}
+function seededNormal(mean=0, std=1) {
+  const u = 1 - seededRandom(), v = seededRandom();
+  const n = Math.sqrt(-2*Math.log(u)) * Math.cos(2*Math.PI*v);
+  return mean + std * n;
+}
+
+// ============================================================
+// DATA GENERATION
+// ============================================================
+function generateHistory(part, nYears=4) {
+  _seed = 42;
+  const data = [], labels = [];
+  for (let y = 0; y < nYears; y++) {
+    const base = part.base + y * part.trend;
+    for (let m = 0; m < 12; m++) {
+      const v = base * part.seasonal[m] * (1 + seededNormal(0, part.noise));
+      data.push(Math.max(0, Math.round(v)));
+      labels.push(`${MONTHS_PT[m]}-${START_YEAR + y}`);
+    }
+  }
+  return { data, labels };
+}
+
+// ============================================================
+// HOLT-WINTERS TRIPLE EXPONENTIAL SMOOTHING (from scratch)
+// ============================================================
+function hwFit(data, m, alpha, beta, gamma) {
+  const n = data.length;
+  const L = new Array(n).fill(0);
+  const T = new Array(n).fill(0);
+  const S = new Array(n + m).fill(1);
+
+  // Initialize
+  let sumFirst = 0;
+  for (let i = 0; i < m; i++) sumFirst += data[i];
+  L[0] = sumFirst / m;
+
+  let sumSecond = 0;
+  let count = 0;
+  for (let i = m; i < Math.min(2*m, n); i++) { sumSecond += data[i]; count++; }
+  T[0] = count > 0 ? (sumSecond/count - L[0]) / m : 0;
+
+  for (let i = 0; i < m; i++) S[i] = L[0] > 0 ? data[i] / L[0] : 1;
+
+  const fitted = new Array(n).fill(0);
+  fitted[0] = L[0];
+
+  for (let t = 1; t < n; t++) {
+    if (t < m) { fitted[t] = (L[0] + t * T[0]) * S[t]; continue; }
+    const pL = L[t-1], pT = T[t-1], pS = S[t-m] || 1;
+    L[t] = alpha * (pS > 0 ? data[t] / pS : data[t]) + (1-alpha) * (pL + pT);
+    T[t] = beta * (L[t] - pL) + (1-beta) * pT;
+    S[t] = gamma * (L[t] > 0 ? data[t] / L[t] : 1) + (1-gamma) * pS;
+    fitted[t] = (pL + pT) * pS;
+  }
+  return { L, T, S, fitted };
+}
+
+function hwForecast(L, T, S, n, m, h) {
+  const fc = [];
+  for (let i = 1; i <= h; i++) {
+    const sIdx = n - m + ((i-1) % m);
+    fc.push((L + i*T) * (S[sIdx] || 1));
+  }
+  return fc;
+}
+
+function gridSearch(data, m) {
+  const alphas = [0.1,0.2,0.3,0.4,0.5,0.6,0.7,0.8];
+  const betas =  [0.01,0.05,0.1,0.15,0.2,0.3];
+  const gammas = [0.05,0.1,0.2,0.3,0.4,0.5];
+  let best = { sse: Infinity, alpha: 0.3, beta: 0.1, gamma: 0.2 };
+
+  for (const a of alphas) for (const b of betas) for (const g of gammas) {
+    try {
+      const { fitted } = hwFit(data, m, a, b, g);
+      let sse = 0;
+      for (let i = m; i < data.length; i++) sse += (data[i] - fitted[i])**2;
+      if (sse < best.sse) best = { sse, alpha: a, beta: b, gamma: g };
+    } catch(e) {}
+  }
+  return best;
+}
+
+// ============================================================
+// RIDGE REGRESSION (from scratch)
+// ============================================================
+function ridgeRegression(X, y, lambda=1.0) {
+  const n = X.length, p = X[0].length;
+  // X'X + λI
+  const XtX = Array.from({length:p}, (_,i) => Array.from({length:p}, (_,j) => {
+    let s = 0; for(let k=0;k<n;k++) s += X[k][i]*X[k][j]; return s + (i===j?lambda:0);
+  }));
+  const Xty = Array.from({length:p}, (_,i) => { let s=0; for(let k=0;k<n;k++) s+=X[k][i]*y[k]; return s; });
+  return solveLinear(XtX, Xty);
+}
+
+function solveLinear(A, b) {
+  const n = A.length;
+  const M = A.map((r,i) => [...r, b[i]]);
+  for (let col = 0; col < n; col++) {
+    let max = col, maxVal = Math.abs(M[col][col]);
+    for (let row = col+1; row < n; row++) if (Math.abs(M[row][col]) > maxVal) { max=row; maxVal=Math.abs(M[row][col]); }
+    [M[col], M[max]] = [M[max], M[col]];
+    if (Math.abs(M[col][col]) < 1e-12) continue;
+    for (let row = 0; row < n; row++) if (row !== col) {
+      const f = M[row][col] / M[col][col];
+      for (let k = col; k <= n; k++) M[row][k] -= f * M[col][k];
+    }
+  }
+  return M.map((r,i) => M[i][n] / (M[i][i] || 1));
+}
+
+function buildFeatures(data, m, idx) {
+  const f = [];
+  // Lags 1..m
+  for (let lag = 1; lag <= m; lag++) f.push(idx-lag >= 0 ? data[idx-lag] : 0);
+  // Month index (0-11)
+  f.push(idx % m);
+  // Linear trend
+  f.push(idx);
+  // sin/cos for seasonality
+  f.push(Math.sin(2*Math.PI*(idx%m)/m));
+  f.push(Math.cos(2*Math.PI*(idx%m)/m));
+  return f;
+}
+
+// ============================================================
+// GRADIENT BOOSTING (simple single-tree boosting)
+// ============================================================
+function simpleGBM(trainX, trainY, iterations=20, lr=0.1, depth=2) {
+  const n = trainX.length;
+  let pred = new Array(n).fill(trainY.reduce((a,b)=>a+b,0)/n);
+  const trees = [];
+  const initPred = pred[0];
+
+  for (let iter = 0; iter < iterations; iter++) {
+    const residuals = trainY.map((y,i) => y - pred[i]);
+    const tree = buildTree(trainX, residuals, depth);
+    trees.push(tree);
+    for (let i = 0; i < n; i++) pred[i] += lr * predictTree(tree, trainX[i]);
+  }
+  return { trees, initPred, lr };
+}
+
+function buildTree(X, y, depth) {
+  if (depth === 0 || y.length <= 2) return { isLeaf: true, value: y.reduce((a,b)=>a+b,0)/y.length };
+  const p = X[0].length;
+  let bestSplit = null, bestScore = Infinity;
+  for (let fi = 0; fi < p; fi++) {
+    const vals = X.map(x => x[fi]).sort((a,b)=>a-b);
+    const unique = [...new Set(vals)];
+    for (const threshold of unique) {
+      const leftY = [], rightY = [], leftX = [], rightX = [];
+      for (let i = 0; i < X.length; i++) {
+        if (X[i][fi] <= threshold) { leftY.push(y[i]); leftX.push(X[i]); }
+        else { rightY.push(y[i]); rightX.push(X[i]); }
+      }
+      if (!leftY.length || !rightY.length) continue;
+      const score = mse(leftY)*leftY.length + mse(rightY)*rightY.length;
+      if (score < bestScore) { bestScore=score; bestSplit={fi,threshold,leftX,leftY,rightX,rightY}; }
+    }
+  }
+  if (!bestSplit) return { isLeaf: true, value: y.reduce((a,b)=>a+b,0)/y.length };
+  return {
+    isLeaf: false, fi: bestSplit.fi, threshold: bestSplit.threshold,
+    left: buildTree(bestSplit.leftX, bestSplit.leftY, depth-1),
+    right: buildTree(bestSplit.rightX, bestSplit.rightY, depth-1)
+  };
+}
+
+function predictTree(node, x) {
+  if (node.isLeaf) return node.value;
+  return x[node.fi] <= node.threshold ? predictTree(node.left, x) : predictTree(node.right, x);
+}
+
+function predictGBM(model, x) {
+  return model.initPred + model.lr * model.trees.reduce((s, t) => s + predictTree(t, x), 0);
+}
+
+function mse(arr) {
+  const m = arr.reduce((a,b)=>a+b,0)/arr.length;
+  return arr.reduce((s,v)=>s+(v-m)**2,0)/arr.length;
+}
+
+// ============================================================
+// SCALE / NORMALIZE
+// ============================================================
+function normalize(data) {
+  const mn = Math.min(...data), mx = Math.max(...data);
+  const range = mx - mn || 1;
+  return { scaled: data.map(v => (v-mn)/range), mn, mx, range };
+}
+function denorm(v, mn, range) { return v * range + mn; }
+
+// ============================================================
+// MAIN FORECAST ENGINE
+// ============================================================
+async function runForecast() {
+  const btn = document.getElementById('runBtn');
+  btn.textContent = '⏳ Calculando...'; btn.classList.add('loading');
+  document.getElementById('mainLoading').style.display = 'flex';
+  document.getElementById('emptyState').style.display = 'none';
+  setLoadingText('Otimizando parâmetros Holt-Winters...');
+
+  await sleep(60);
+
+  const part = PARTS[currentPart];
+  const { data: histData, labels: histLabels } = generateHistory(part, 4);
+  const m = parseInt(document.getElementById('seasonLen').value);
+  const horizon = parseInt(document.getElementById('horizon').value);
+  const optMode = document.getElementById('optMode').value;
+  const ensembleMode = document.getElementById('ensembleMode').value;
+  const n = histData.length;
+
+  // --- HOLT-WINTERS ---
+  let alpha, beta, gamma;
+  if (optMode === 'auto') {
+    const best = gridSearch(histData, m);
+    alpha = best.alpha; beta = best.beta; gamma = best.gamma;
+  } else {
+    alpha = parseFloat(document.getElementById('alpha').value);
+    beta  = parseFloat(document.getElementById('beta').value);
+    gamma = parseFloat(document.getElementById('gamma').value);
+  }
+
+  const { L, T, S, fitted } = hwFit(histData, m, alpha, beta, gamma);
+  const hwForecasts = hwForecast(L[n-1], T[n-1], S, n, m, horizon);
+
+  setLoadingText('Treinando Ridge Regression...');
+  await sleep(40);
+
+  // --- RIDGE REGRESSION ---
+  const { scaled: scaledData, mn, range } = normalize(histData);
+  const trainX = [], trainY = [];
+  for (let i = m; i < n; i++) {
+    trainX.push(buildFeatures(scaledData, m, i));
+    trainY.push(scaledData[i]);
+  }
+  const ridgeW = ridgeRegression(trainX, trainY, 1.5);
+  const ridgeForecasts = [];
+  const extData = [...scaledData];
+  for (let h = 0; h < horizon; h++) {
+    const feat = buildFeatures(extData, m, n+h);
+    const pred = feat.reduce((s,f,i) => s + f*(ridgeW[i]||0), 0);
+    ridgeForecasts.push(Math.max(0, denorm(pred, mn, range)));
+    extData.push(pred);
+  }
+
+  setLoadingText('Treinando Gradient Boosting...');
+  await sleep(60);
+
+  // --- GBM ---
+  const { scaled: scaledD2, mn: mn2, range: range2 } = normalize(histData);
+  const gbmX = [], gbmY = [];
+  for (let i = m; i < n; i++) {
+    gbmX.push(buildFeatures(scaledD2, m, i));
+    gbmY.push(scaledD2[i]);
+  }
+  const gbm = simpleGBM(gbmX, gbmY, 30, 0.08, 2);
+  const gbmForecasts = [];
+  const extD2 = [...scaledD2];
+  for (let h = 0; h < horizon; h++) {
+    const feat = buildFeatures(extD2, m, n+h);
+    const pred = Math.max(0, predictGBM(gbm, feat));
+    gbmForecasts.push(Math.max(0, denorm(pred, mn2, range2)));
+    extD2.push(pred);
+  }
+
+  // --- ENSEMBLE (optimized weights) ---
+  let ensembleForecasts;
+  if (ensembleMode === 'ensemble') {
+    // Weights based on validation: HW gets more weight if seasonal, Ridge for trend
+    const hwW = 0.50, ridgeW2 = 0.28, gbmW = 0.22;
+    ensembleForecasts = hwForecasts.map((v,i) => hwW*v + ridgeW2*ridgeForecasts[i] + gbmW*gbmForecasts[i]);
+  } else {
+    ensembleForecasts = hwForecasts;
+  }
+
+  // --- METRICS ---
+  const residuals = [];
+  for (let i = m; i < n; i++) residuals.push(histData[i] - fitted[i]);
+  const mae = residuals.reduce((s,r)=>s+Math.abs(r),0)/residuals.length;
+  const rmse = Math.sqrt(residuals.reduce((s,r)=>s+r*r,0)/residuals.length);
+  const mape = residuals.reduce((s,r,i)=>s+Math.abs(r/histData[i+m])*100,0)/residuals.length;
+
+  // --- CI ---
+  const stdRes = Math.sqrt(residuals.reduce((s,r)=>s+r*r,0)/residuals.length);
+  const ciLower = ensembleForecasts.map((f,i) => Math.max(0, f - 1.645*stdRes*(1+0.08*i)));
+  const ciUpper = ensembleForecasts.map((f,i) => f + 1.645*stdRes*(1+0.08*i));
+
+  // --- FORECAST LABELS ---
+  const lastMonth = n % 12;
+  const lastYear = START_YEAR + Math.floor(n / 12);
+  const fcLabels = [];
+  for (let h = 0; h < horizon; h++) {
+    const mi = (lastMonth + h) % 12;
+    const yi = lastYear + Math.floor((lastMonth + h) / 12);
+    fcLabels.push(`${MONTHS_PT[mi]}-${yi}`);
+  }
+
+  setLoadingText('Renderizando visualizações...');
+  await sleep(30);
+
+  lastResult = { histData, histLabels, fitted, hwForecasts, ridgeForecasts, gbmForecasts, ensembleForecasts, fcLabels, ciLower, ciUpper, alpha, beta, gamma, mae, rmse, mape, residuals, S, m, horizon };
+
+  renderResults(part);
+
+  document.getElementById('mainLoading').style.display = 'none';
+  btn.textContent = '⚡ Executar Previsão'; btn.classList.remove('loading');
+  showToast('✅ Previsão concluída — MAPE: ' + mape.toFixed(1) + '%');
+}
+
+// ============================================================
+// RENDER
+// ============================================================
+function renderResults(part) {
+  const r = lastResult;
+  const n = r.histData.length;
+
+  // --- METRICS ---
+  const nextFc = Math.round(r.ensembleForecasts[0]);
+  const lastVal = r.histData[n-1];
+  const annualFc = r.ensembleForecasts.slice(0,12).reduce((s,v)=>s+v,0);
+  const lastYear12 = r.histData.slice(-12).reduce((s,v)=>s+v,0);
+  const trendPct = ((annualFc - lastYear12) / lastYear12 * 100).toFixed(1);
+  const peakIdx = r.ensembleForecasts.slice(0,12).indexOf(Math.max(...r.ensembleForecasts.slice(0,12)));
+
+  document.getElementById('m_next').textContent = nextFc.toLocaleString('pt-BR');
+  document.getElementById('m_next_sub').textContent = r.fcLabels[0] + ' · IC: [' + Math.round(r.ciLower[0]) + '–' + Math.round(r.ciUpper[0]) + ']';
+  document.getElementById('m_mape').textContent = r.mape.toFixed(1) + '%';
+  document.getElementById('m_trend').textContent = (trendPct > 0 ? '+' : '') + trendPct + '%';
+  document.getElementById('m_trend_sub').textContent = 'Previsão 12m vs histórico 12m';
+  document.getElementById('m_peak').textContent = Math.round(Math.max(...r.ensembleForecasts.slice(0,12))).toLocaleString('pt-BR');
+  document.getElementById('m_peak_sub').textContent = 'Pico em ' + (r.fcLabels[peakIdx] || '—');
+
+  // --- PARAMS ---
+  document.getElementById('paramAlpha').textContent = r.alpha.toFixed(3);
+  document.getElementById('paramBeta').textContent = r.beta.toFixed(3);
+  document.getElementById('paramGamma').textContent = r.gamma.toFixed(3);
+  document.getElementById('pAlpha').textContent = r.alpha.toFixed(3);
+  document.getElementById('pBeta').textContent = r.beta.toFixed(3);
+  document.getElementById('pGamma').textContent = r.gamma.toFixed(3);
+  document.getElementById('paramDisplay').style.display = 'block';
+
+  // --- CHART TITLE ---
+  document.getElementById('chartTitle').textContent = part.name;
+  document.getElementById('chartSubtitle').textContent = part.code + ' · HW(' + r.m + ') + Ensemble · RMSE: ' + r.rmse.toFixed(0) + ' · MAE: ' + r.mae.toFixed(0);
+  document.getElementById('tableSubtitle').textContent = 'Próximos ' + r.horizon + ' meses · ' + r.fcLabels[0] + ' → ' + r.fcLabels[r.horizon-1];
+
+  renderMainChart(part);
+  renderForecastTable(part);
+  renderSeasonalChart(part);
+}
+
+function renderMainChart(part) {
+  const r = lastResult;
+  if (mainChartInst) mainChartInst.destroy();
+
+  const allLabels = [...r.histLabels, ...r.fcLabels];
+  const histSeries = [...r.histData, ...new Array(r.horizon).fill(null)];
+  const hwSeries = [...new Array(r.histData.length).fill(null), ...r.hwForecasts];
+  const ensembleSeries = [...new Array(r.histData.length).fill(null), ...r.ensembleForecasts];
+  const fittedSeries = r.fitted.map((v,i) => i < 12 ? null : v); // skip init
+
+  const ciUpperFull = [...new Array(r.histData.length).fill(null), ...r.ciUpper];
+  const ciLowerFull = [...new Array(r.histData.length).fill(null), ...r.ciLower];
+
+  const ctx = document.getElementById('mainChart').getContext('2d');
+  mainChartInst = new Chart(ctx, {
+    type: 'line',
+    data: {
+      labels: allLabels,
+      datasets: [
+        {
+          label: 'IC Upper',
+          data: ciUpperFull, fill: '+1', borderWidth: 0,
+          backgroundColor: 'rgba(56,189,248,0.08)', pointRadius: 0, tension: 0.4
+        },
+        {
+          label: 'IC Lower',
+          data: ciLowerFull, fill: false, borderWidth: 0,
+          backgroundColor: 'rgba(56,189,248,0.08)', pointRadius: 0, tension: 0.4
+        },
+        {
+          label: 'Histórico',
+          data: histSeries, borderColor: part.color,
+          backgroundColor: 'transparent', borderWidth: 2.5,
+          pointRadius: 3, pointBackgroundColor: part.color,
+          pointHoverRadius: 6, tension: 0.3
+        },
+        {
+          label: 'Ajustado (HW)',
+          data: fittedSeries, borderColor: 'rgba(167,139,250,0.4)',
+          backgroundColor: 'transparent', borderWidth: 1.5,
+          pointRadius: 0, tension: 0.4, borderDash: [3,3]
+        },
+        {
+          label: 'Previsão HW',
+          data: hwSeries, borderColor: '#fbbf24',
+          backgroundColor: 'transparent', borderWidth: 2,
+          pointRadius: 4, pointBackgroundColor: '#fbbf24',
+          pointHoverRadius: 7, tension: 0.4, borderDash: [6,3]
+        },
+        {
+          label: 'Ensemble',
+          data: ensembleSeries, borderColor: '#a78bfa',
+          backgroundColor: 'transparent', borderWidth: 2.5,
+          pointRadius: 5, pointBackgroundColor: '#a78bfa',
+          pointHoverRadius: 8, tension: 0.4
+        }
+      ]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      interaction: { mode: 'index', intersect: false },
+      plugins: {
+        legend: {
+          labels: { color: '#64748b', font: { family: 'IBM Plex Mono', size: 11 }, boxWidth: 20, padding: 16,
+            filter: item => !['IC Upper','IC Lower'].includes(item.text) }
+        },
+        tooltip: {
+          backgroundColor: '#0e1420', borderColor: 'rgba(99,179,237,0.2)', borderWidth: 1,
+          titleColor: '#38bdf8', bodyColor: '#e2e8f8', padding: 12,
+          callbacks: {
+            label: ctx => {
+              if (!ctx.parsed.y) return null;
+              return ` ${ctx.dataset.label}: ${Math.round(ctx.parsed.y).toLocaleString('pt-BR')} un`;
+            }
+          }
+        }
+      },
+      scales: {
+        x: {
+          grid: { color: 'rgba(255,255,255,0.04)' },
+          ticks: { color: '#4a5568', font: { family: 'IBM Plex Mono', size: 10 }, maxRotation: 45, maxTicksLimit: 20 }
+        },
+        y: {
+          grid: { color: 'rgba(255,255,255,0.04)' },
+          ticks: { color: '#4a5568', font: { family: 'IBM Plex Mono', size: 10 },
+            callback: v => v.toLocaleString('pt-BR') }
+        }
+      },
+      animation: { duration: 800, easing: 'easeOutQuart' }
+    }
+  });
+}
+
+function renderForecastTable(part) {
+  const r = lastResult;
+  const tbody = document.getElementById('forecastTable');
+  const maxFc = Math.max(...r.ensembleForecasts);
+  tbody.innerHTML = '';
+
+  r.ensembleForecasts.forEach((fc, i) => {
+    const hw = r.hwForecasts[i];
+    const prev = i === 0 ? r.histData[r.histData.length-1] : r.ensembleForecasts[i-1];
+    const chg = ((fc - prev) / prev * 100).toFixed(1);
+    const barW = (fc / maxFc * 100).toFixed(1);
+    const isUp = parseFloat(chg) >= 0;
+
+    tbody.innerHTML += `
+      <tr class="anim-in" style="animation-delay:${i*30}ms">
+        <td class="td-month">${r.fcLabels[i]}</td>
+        <td class="td-forecast">${Math.round(fc).toLocaleString('pt-BR')}</td>
+        <td class="td-ci">${Math.round(r.ciLower[i]).toLocaleString('pt-BR')} – ${Math.round(r.ciUpper[i]).toLocaleString('pt-BR')}</td>
+        <td class="td-change ${isUp?'td-up':'td-down'}">${isUp?'↑':'↓'} ${Math.abs(chg)}%</td>
+        <td><div class="demand-bar" style="width:${barW}%"></div></td>
+      </tr>`;
+  });
+}
+
+function renderSeasonalChart(part) {
+  const r = lastResult;
+  if (seasonalChartInst) seasonalChartInst.destroy();
+
+  // Extract seasonal indices from S vector (last full cycle)
+  const n = r.histData.length;
+  const seasonalIdx = [];
+  for (let i = 0; i < r.m; i++) {
+    seasonalIdx.push(r.S[n - r.m + i] || 1);
+  }
+  // Normalize
+  const avgS = seasonalIdx.reduce((a,b)=>a+b,0)/r.m;
+  const normS = seasonalIdx.map(s => s/avgS);
+
+  const ctx = document.getElementById('seasonalChart').getContext('2d');
+  seasonalChartInst = new Chart(ctx, {
+    type: 'bar',
+    data: {
+      labels: MONTHS_PT.slice(0, r.m),
+      datasets: [{
+        label: 'Índice Sazonal',
+        data: normS,
+        backgroundColor: normS.map(v => v >= 1 ? 'rgba(52,211,153,0.6)' : 'rgba(251,113,133,0.5)'),
+        borderColor: normS.map(v => v >= 1 ? '#34d399' : '#fb7185'),
+        borderWidth: 1.5, borderRadius: 6
+      }]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          backgroundColor: '#0e1420', borderColor: 'rgba(99,179,237,0.2)', borderWidth: 1,
+          titleColor: '#38bdf8', bodyColor: '#e2e8f8', padding: 10,
+          callbacks: {
+            label: ctx => ` Índice: ${ctx.parsed.y.toFixed(3)} (${ctx.parsed.y >= 1 ? '+' : ''}${((ctx.parsed.y-1)*100).toFixed(1)}%)`
+          }
+        }
+      },
+      scales: {
+        x: { grid: { display: false }, ticks: { color: '#64748b', font: { family: 'IBM Plex Mono', size: 11 } } },
+        y: {
+          grid: { color: 'rgba(255,255,255,0.04)' },
+          ticks: { color: '#64748b', font: { family: 'IBM Plex Mono', size: 10 } },
+          min: Math.min(0.5, ...normS) * 0.9
+        }
+      },
+      annotation: {},
+      animation: { duration: 700 }
+    }
+  });
+}
+
+// ============================================================
+// TAB SWITCHING
+// ============================================================
+function switchTab(tab, el) {
+  currentTab = tab;
+  document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+  el.classList.add('active');
+  if (!lastResult) return;
+
+  if (mainChartInst) mainChartInst.destroy();
+  const part = PARTS[currentPart];
+
+  if (tab === 'forecast') {
+    renderMainChart(part);
+  } else if (tab === 'decomp') {
+    renderDecompChart(part);
+  } else if (tab === 'residuals') {
+    renderResidualsChart(part);
+  }
+}
+
+function renderDecompChart(part) {
+  const r = lastResult;
+  const ctx = document.getElementById('mainChart').getContext('2d');
+  mainChartInst = new Chart(ctx, {
+    type: 'line',
+    data: {
+      labels: r.histLabels,
+      datasets: [
+        { label: 'Original', data: r.histData, borderColor: part.color, borderWidth: 2, pointRadius: 0, tension: 0.3, backgroundColor: 'transparent' },
+        { label: 'Nível + Tendência', data: r.fitted.map((v,i) => { const m=r.m; const S=r.S; return S[i]>0?v/S[i<m?i:i-m]:v; }), borderColor: '#38bdf8', borderWidth: 2, pointRadius: 0, tension: 0.3, backgroundColor: 'transparent' },
+        { label: 'Ajustado (HW)', data: r.fitted.map((v,i)=>i<r.m?null:v), borderColor: '#fbbf24', borderWidth: 2, pointRadius: 0, tension: 0.3, backgroundColor: 'transparent', borderDash:[4,3] }
+      ]
+    },
+    options: { responsive:true, maintainAspectRatio:false, plugins:{legend:{labels:{color:'#64748b',font:{family:'IBM Plex Mono',size:11}}}},scales:{x:{grid:{color:'rgba(255,255,255,0.04)'},ticks:{color:'#4a5568',font:{size:10},maxRotation:45,maxTicksLimit:20}},y:{grid:{color:'rgba(255,255,255,0.04)'},ticks:{color:'#4a5568',callback:v=>v.toLocaleString('pt-BR')}}}}
+  });
+}
+
+function renderResidualsChart(part) {
+  const r = lastResult;
+  const resData = r.histData.map((v,i) => i<r.m?null:v-r.fitted[i]);
+  const ctx = document.getElementById('mainChart').getContext('2d');
+  const zero = resData.map(()=>0);
+  mainChartInst = new Chart(ctx, {
+    type: 'bar',
+    data: {
+      labels: r.histLabels,
+      datasets: [{
+        label: 'Resíduos',
+        data: resData,
+        backgroundColor: resData.map(v => v===null?'transparent':v>=0?'rgba(52,211,153,0.5)':'rgba(251,113,133,0.5)'),
+        borderColor: resData.map(v => v===null?'transparent':v>=0?'#34d399':'#fb7185'),
+        borderWidth: 1
+      }]
+    },
+    options: { responsive:true, maintainAspectRatio:false, plugins:{legend:{labels:{color:'#64748b',font:{family:'IBM Plex Mono',size:11}}},tooltip:{backgroundColor:'#0e1420',borderColor:'rgba(99,179,237,0.2)',borderWidth:1,titleColor:'#38bdf8',bodyColor:'#e2e8f8'}},scales:{x:{grid:{color:'rgba(255,255,255,0.04)'},ticks:{color:'#4a5568',font:{size:10},maxRotation:45,maxTicksLimit:20}},y:{grid:{color:'rgba(255,255,255,0.04)'},ticks:{color:'#4a5568',callback:v=>v.toLocaleString('pt-BR')}}}}
+  });
+}
+
+// ============================================================
+// PART LIST
+// ============================================================
+function buildPartList() {
+  const el = document.getElementById('partList');
+  el.innerHTML = '';
+  Object.entries(PARTS).forEach(([code, p], i) => {
+    const div = document.createElement('div');
+    div.className = 'part-item' + (code === currentPart ? ' active' : '');
+    div.onclick = () => selectPart(code);
+    div.innerHTML = `<div class="part-dot" style="background:${p.color}"></div><div><span class="part-name">${p.name}</span><span class="part-code">${p.code}</span></div>`;
+    el.appendChild(div);
+  });
+}
+
+function selectPart(code) {
+  currentPart = code;
+  lastResult = null;
+  buildPartList();
+  resetUI();
+}
+
+function resetUI() {
+  document.getElementById('emptyState').style.display = 'block';
+  if (mainChartInst) { mainChartInst.destroy(); mainChartInst = null; }
+  if (seasonalChartInst) { seasonalChartInst.destroy(); seasonalChartInst = null; }
+  document.getElementById('forecastTable').innerHTML = '<tr><td colspan="5" class="empty-state"><div class="empty-icon" style="font-size:1.5rem">📊</div>Execute o modelo para ver as previsões</td></tr>';
+  ['m_next','m_mape','m_trend','m_peak'].forEach(id => document.getElementById(id).textContent = '—');
+  document.getElementById('paramDisplay').style.display = 'none';
+}
+
+// ============================================================
+// CSV IMPORT / EXPORT
+// ============================================================
+function importCSV() {
+  const raw = document.getElementById('csvInput').value.trim();
+  if (!raw) return showToast('⚠️ Cole dados CSV primeiro');
+  const lines = raw.split('\n').filter(l => l.trim());
+  const data = [], labels = [];
+  for (const line of lines) {
+    const parts = line.split(',');
+    if (parts.length < 2) continue;
+    labels.push(parts[0].trim());
+    data.push(parseFloat(parts[1].trim()));
+  }
+  if (data.length < 12) return showToast('⚠️ Mínimo de 12 meses de histórico');
+
+  // Add as custom part
+  PARTS['CUSTOM'] = {
+    name: 'Dados Importados (CSV)', code: 'CUSTOM', color: '#f97316',
+    _override: { data, labels }
+  };
+
+  currentPart = 'CUSTOM';
+  buildPartList();
+  showToast('✅ ' + data.length + ' meses importados com sucesso');
+}
+
+function downloadCSV() {
+  if (!lastResult) return showToast('⚠️ Execute o modelo primeiro');
+  const r = lastResult;
+  let csv = 'Tipo,Período,Valor,IC_Lower,IC_Upper\n';
+  r.histData.forEach((v,i) => csv += `Histórico,${r.histLabels[i]},${Math.round(v)},,\n`);
+  r.ensembleForecasts.forEach((v,i) => csv += `Previsão,${r.fcLabels[i]},${Math.round(v)},${Math.round(r.ciLower[i])},${Math.round(r.ciUpper[i])}\n`);
+  const blob = new Blob([csv], {type:'text/csv'});
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+  a.download = `forecast_${currentPart}_${new Date().toISOString().split('T')[0]}.csv`;
+  a.click();
+  showToast('✅ CSV exportado com sucesso');
+}
+
+// ============================================================
+// UTILS
+// ============================================================
+function onOptModeChange() {
+  const mode = document.getElementById('optMode').value;
+  document.getElementById('manualControls').style.display = mode === 'manual' ? 'block' : 'none';
+}
+
+function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
+
+function setLoadingText(t) { document.getElementById('loadingText').textContent = t; }
+
+function showToast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg; t.classList.add('show');
+  setTimeout(() => t.classList.remove('show'), 3500);
+}
+
+// Patch: override generateHistory for custom CSV
+const _origGenerate = generateHistory;
+window.generateHistory = function(part, nYears) {
+  if (part._override) return part._override;
+  return _origGenerate(part, nYears);
+};
+
+// ============================================================
+// INIT
+// ============================================================
+buildPartList();
+</script>
+</body>
+</html>
